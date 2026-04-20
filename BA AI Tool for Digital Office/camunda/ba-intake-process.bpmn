@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  id="Definitions_1"
+                  targetNamespace="http://bpmn.io/schema/bpmn">
+
+  <bpmn:process id="ba-intake-process" name="BA Intake Process" isExecutable="true">
+
+    <bpmn:startEvent id="StartEvent_1" name="Заявка получена">
+      <bpmn:outgoing>Flow_start_to_validate</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="Task_ValidateAI" name="AI Валидация">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="ba_validate_ai" retries="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_start_to_validate</bpmn:incoming>
+      <bpmn:outgoing>Flow_validate_to_gateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_ValidationResult" name="Результат валидации?">
+      <bpmn:incoming>Flow_validate_to_gateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_pass_to_jira</bpmn:outgoing>
+      <bpmn:outgoing>Flow_fail_to_end</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="Task_CreateJira" name="Создать Jira-карточку">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="ba_create_jira" retries="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_pass_to_jira</bpmn:incoming>
+      <bpmn:outgoing>Flow_jira_to_end</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="EndEvent_Success" name="Jira-карточка создана">
+      <bpmn:incoming>Flow_jira_to_end</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:endEvent id="EndEvent_Failed" name="Валидация не пройдена">
+      <bpmn:incoming>Flow_fail_to_end</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_start_to_validate" sourceRef="StartEvent_1" targetRef="Task_ValidateAI" />
+    <bpmn:sequenceFlow id="Flow_validate_to_gateway" sourceRef="Task_ValidateAI" targetRef="Gateway_ValidationResult" />
+    <bpmn:sequenceFlow id="Flow_pass_to_jira" name="PASS" sourceRef="Gateway_ValidationResult" targetRef="Task_CreateJira">
+      <bpmn:conditionExpression>=ai_result = "PASS"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_fail_to_end" name="FAIL" sourceRef="Gateway_ValidationResult" targetRef="EndEvent_Failed">
+      <bpmn:conditionExpression>=ai_result = "FAIL"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_jira_to_end" sourceRef="Task_CreateJira" targetRef="EndEvent_Success" />
+
+  </bpmn:process>
+
+</bpmn:definitions>

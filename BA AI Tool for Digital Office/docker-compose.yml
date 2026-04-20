@@ -1,0 +1,70 @@
+version: "3.9"
+
+services:
+  ba-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      ZORROBPM_API: http://zorrobpm-api-1
+      ZORROBPM_PROCESS_KEY: ba-intake-process
+      ZORROBPM_AUTODEPLOY: "true"
+      BPMN_FILE: /app/camunda/ba-intake-process.bpmn
+      JIRA_MOCK: "true"
+      AI_MOCK: "true"
+      STORAGE_MOCK: "true"
+      EMAIL_MOCK: "true"
+      JWT_SECRET: ${JWT_SECRET:-ba-tool-secret-2026}
+      SEED_FILE: /app/seed/submissions.json
+    volumes:
+      - ./seed:/app/seed:ro
+      - ./camunda:/app/camunda:ro
+    networks:
+      - ba-tool
+      - zorrobpm_default
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ba-worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    environment:
+      RABBITMQ_URL: amqp://demo:demo@rabbitmq:5672/
+      BACKEND_API: http://ba-backend:3000
+      ZORROBPM_API: http://zorrobpm-api-1
+    depends_on:
+      ba-backend:
+        condition: service_healthy
+    networks:
+      - ba-tool
+      - zorrobpm_default
+    restart: unless-stopped
+
+  ba-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    networks:
+      - ba-tool
+      - dokploy-network
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.baai.rule=Host(`baai.zorro.kt`)
+      - traefik.http.routers.baai.entrypoints=web,websecure
+      - traefik.http.services.baai.loadbalancer.server.port=80
+
+networks:
+  ba-tool:
+    driver: bridge
+  zorrobpm_default:
+    external: true
+  dokploy-network:
+    external: true
